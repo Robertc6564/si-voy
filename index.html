@@ -37,7 +37,7 @@ label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 4px calc(10px + env(safe-area-inset-bottom))}
 nav button{border:0;background:none;font-size:12px;padding:6px 0;color:var(--mute)}
 nav button[aria-current="page"]{color:var(--brand);box-shadow:inset 0 3px 0 var(--mango);border-radius:0}
-dialog{width:min(100%,560px);max-height:90%;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);padding:18px}
+dialog{width:min(100%,560px);max-width:100%;max-height:92%;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);padding:18px}
 dialog::backdrop{background:#0008}
 .cal{padding:10px}.cal .row b{text-align:center}.cal .row b::first-letter{text-transform:uppercase}
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;margin-top:8px}
@@ -74,9 +74,10 @@ const client=id=>S.clients.find(c=>c.id===id)||{n:'Cliente eliminado',t:''};
 const msg=a=>{const v={nombre:client(a.c).n.split(' ')[0],negocio:S.biz.name,fecha:longDay(a.d),hora:h12(a.h),servicio:a.s};
   return S.biz.tpl.replace(/{{(\w+)}}/g,(m,k)=>v[k]??m)};
 const answer=a=>S.biz.phone?'\n\nToca aquí para responder Sí o No:\n'+new URL('r.html#'+new URLSearchParams({t:S.biz.phone,n:S.biz.name,d:a.d,h:a.h,c:client(a.c).n.split(' ')[0]}),location.href).href:'\nResponde SÍ o NO.';
-const waLink=a=>`https://wa.me/${esc(client(a.c).t)}?text=${encodeURIComponent('*Recordatorio de cita con '+S.biz.name+'*\n\n'+msg(a)+answer(a))}`;
+const waLink=a=>`https://wa.me/${esc(client(a.c).t)}?text=${encodeURIComponent('*Recordatorio de cita con '+S.biz.name+'*\n\n'+msg(a)+(a.out&&a.place?'\n\nLugar: '+a.place:'')+answer(a))}`;
 const byTime=(a,b)=>(a.d+a.h).localeCompare(b.d+b.h);
-const card=a=>`<button class="card appt ${a.e}" data-open="${a.id}"><time>${h12(a.h)}</time><span><b>${esc(client(a.c).n)}</b><br><span class="mute">${esc(a.s)} · ${a.dur} min</span><br><span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`;
+const where=a=>a.out?'Fuera del estudio'+(a.place?': '+a.place:''):'En el estudio';
+const card=a=>`<button class="card appt ${a.e}" data-open="${a.id}"><time>${h12(a.h)}</time><span><b>${esc(client(a.c).n)}</b><br><span class="mute">${esc(a.s)} · ${a.dur} min</span><br><span class="mute">${esc(where(a))}</span><br><span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`;
 
 function month(){
   const first=new Date(day+'T12:00');first.setDate(1);
@@ -132,12 +133,22 @@ function render(){
 const dlg=$('#dlg');
 const open=h=>{dlg.innerHTML=h+'<button data-close style="width:100%;margin-top:10px">Cerrar</button>';if(!dlg.open)dlg.showModal()};
 
+function mins(t){const[h,m]=t.split(':').map(Number);return h*60+m}
+function showDay(){
+  const list=S.appts.filter(a=>a.d===day).sort(byTime),end=a=>{const m=(mins(a.h)+a.dur)%1440;return h12(String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0'))};
+  open(`<h2 style="margin-top:0">${longDay(day)}</h2><p class="mute">${list.length?list.length+(list.length===1?' cita agendada':' citas agendadas'):'No hay nada agendado.'}</p>
+  ${list.map(a=>`<button class="card appt ${a.e}" data-open="${a.id}"><span><b>${h12(a.h)} – ${end(a)}</b><br><b>${esc(client(a.c).n)}</b><br>${esc(a.s)}<br>${esc(where(a))}${client(a.c).t?`<br><span class="mute">+${esc(client(a.c).t)}</span>`:''}${a.notes?`<br><span class="mute">Nota: ${esc(a.notes)}</span>`:''}<br><span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`).join('')}
+  <button class="primary" data-new style="width:100%;margin-top:12px">+ Nueva cita este día</button>`);
+  dlg.scrollTop=0;
+}
 function newAppt(prev){
   const svc=S.biz.services;
   open(`<h2 style="margin-top:0">${prev?'Reagendar':'Nueva cita'}</h2><form id="fn" data-id="${prev?prev.id:''}">
   <label for="nc">Cliente</label><select id="nc"><option value="">+ Cliente nuevo</option>${S.clients.map(c=>`<option value="${c.id}" ${prev?.c===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select>
   <div id="newc" ${prev?'hidden':''}><label for="nn">Nombre</label><input id="nn"><label for="nt">WhatsApp</label><input id="nt" inputmode="tel" placeholder="1 809 000 0000"></div>
   <label for="ns">Servicio</label><select id="ns">${svc.map((s,i)=>`<option value="${i}" ${prev?.s===s.n?'selected':''}>${esc(s.n)} (${s.dur} min)</option>`).join('')}</select>
+  <label for="nl">Lugar</label><select id="nl"><option value="">Dentro del estudio</option><option value="1" ${prev?.out?'selected':''}>Fuera del estudio</option></select>
+  <div id="outside" ${prev?.out?'':'hidden'}><label for="np">¿Dónde?</label><input id="np" value="${esc(prev?.place)}" placeholder="Dirección o nombre del lugar"></div>
   <div class="two"><div><label for="nd">Fecha</label><input id="nd" type="date" value="${prev?prev.d:day}" required></div><div><label for="nh">Hora</label><input id="nh" type="time" value="${prev?prev.h:'10:00'}" required></div></div>
   ${prev?'':'<label for="nr">Repetir cada semana</label><select id="nr"><option value="1">No repetir</option><option value="4">4 semanas</option><option value="8">8 semanas</option></select>'}
   <label class="check"><input type="checkbox" id="nf" ${!prev||prev.conf?'checked':''}>Pedir confirmación</label>
@@ -146,7 +157,7 @@ function newAppt(prev){
 }
 function detail(a){
   const c=client(a.c);
-  open(`<h2 style="margin-top:0">${esc(c.n)}</h2><p>${longDay(a.d)}, ${h12(a.h)}<br><span class="mute">${esc(a.s)}</span></p><p class="tag ${a.e}">${STATE[a.e]}</p>${a.notes?`<p class="note">${esc(a.notes)}</p>`:''}
+  open(`<h2 style="margin-top:0">${esc(c.n)}</h2><p>${longDay(a.d)}, ${h12(a.h)}<br><span class="mute">${esc(a.s)}</span><br><span class="mute">${esc(where(a))}</span></p><p class="tag ${a.e}">${STATE[a.e]}</p>${a.notes?`<p class="note">${esc(a.notes)}</p>`:''}
   ${c.t?`<a class="btn primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" data-wa="${a.id}" href="${waLink(a)}">Enviar desde mi WhatsApp</a>`:''}
   <p class="mute" style="margin-top:12px">Marcar respuesta</p><div class="two"><button data-set="confirmada" data-id="${a.id}">🟢 Confirmó</button><button data-set="cancelada" data-id="${a.id}">🔴 Canceló</button></div>
   <div class="two" style="margin-top:8px"><button data-re="${a.id}">Reagendar</button><button data-rm="${a.id}">Eliminar cita</button></div>`);
@@ -157,7 +168,7 @@ function addClient(n,t){let c=S.clients.find(c=>c.t===t);if(!c){c={id:uid(),n,t}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,a[data-wa]');if(!b)return;const d=b.dataset,find=id=>S.appts.find(a=>a.id===id);
   if(d.tab){tab=d.tab;render();scrollTo(0,0)}
-  else if(d.date){day=d.date;render()}
+  else if(d.date){day=d.date;render();showDay()}
   else if(d.month){const x=new Date(day+'T12:00');x.setDate(1);x.setMonth(x.getMonth()+ +d.month);const v=iso(x),t=iso(new Date());day=v.slice(0,7)===t.slice(0,7)?t:v;render()}
   else if('new'in d)newAppt();
   else if('close'in d)dlg.close();
@@ -176,6 +187,7 @@ document.addEventListener('input',e=>{
   const id=e.target.id;
   if(id==='q'){q=e.target.value;const t=document.createElement('div');t.innerHTML=views.clientes();$('#cl').innerHTML=t.querySelector('#cl').innerHTML}
   if(id==='nc')$('#newc').hidden=!!e.target.value;
+  if(id==='nl')$('#outside').hidden=!e.target.value;
 });
 document.addEventListener('change',e=>{
 });
@@ -187,7 +199,8 @@ document.addEventListener('submit',e=>{
   if(f.id==='fn'){
     let c=v('nc');
     if(!c){const t=phone(v('nt'));if(!v('nn')||!t){$('#err').textContent='Escribe el nombre y un WhatsApp completo.';return}c=addClient(v('nn'),t)}
-    const s=S.biz.services[v('ns')],base={c,h:v('nh'),dur:s.dur,s:s.n,conf:$('#nf').checked,notes:v('no')};
+    const s=S.biz.services[v('ns')],base={c,h:v('nh'),dur:s.dur,s:s.n,conf:$('#nf').checked,notes:v('no'),out:!!v('nl'),place:v('nl')?v('np'):''};
+    if(base.out&&!base.place){$('#err').textContent='Escribe el lugar de la cita.';return}
     const old=S.appts.find(a=>a.id===f.dataset.id);
     if(old){if(old.d!==v('nd')||old.h!==base.h)old.e='pendiente';Object.assign(old,base,{d:v('nd')})}
     else for(let i=0;i<+v('nr');i++)S.appts.push({id:uid(),...base,d:plus(i*7,v('nd')),e:'pendiente'});
