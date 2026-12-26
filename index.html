@@ -58,6 +58,30 @@ dialog::backdrop{background:#0008}
 .ev{position:absolute;pointer-events:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;overflow:hidden;min-height:0;padding:4px 8px;border-left:6px solid var(--line);border-radius:10px;text-align:left;font-size:13px;font-weight:400;line-height:1.3}
 .ev span,.ev b{white-space:nowrap}
 .now{position:absolute;left:82px;right:0;height:2px;background:var(--no);pointer-events:none}
+.wrap h1{font-size:30px}
+.card{box-shadow:0 1px 2px #0000000f,0 6px 18px #00000008}
+button:active,.btn:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){button:active,.btn:active{transform:none}}
+.cal{border-radius:22px;padding:12px;touch-action:pan-y}.cal .row b{font-size:18px}
+.cal .row button{border:0;background:var(--bg);border-radius:50%;width:44px;padding:0;font-size:22px}
+.grid button{border-radius:14px;min-height:50px}
+.appt{border-radius:18px;padding:14px}
+.tag{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:99px;background:color-mix(in srgb,currentColor 13%,transparent)}
+.primary{box-shadow:0 6px 16px color-mix(in srgb,var(--brand) 30%,transparent)}
+input,select,textarea{font-size:16px}
+nav button{display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-current="page"]{box-shadow:none;font-weight:700}
+nav button[aria-current="page"] svg{background:color-mix(in srgb,var(--brand) 14%,transparent);border-radius:99px;width:52px;padding:2px 14px;height:28px}
+.scroll{touch-action:pan-y}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--line);padding:4px;border-radius:14px}
+.seg button{border:0;background:none;min-height:40px}.seg button[aria-pressed="true"]{background:var(--card)}
+.matches{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.matches button{min-height:40px;padding:6px 12px;font-weight:400;border-radius:99px}
+.ev.bloqueo{background:repeating-linear-gradient(135deg,var(--line) 0 8px,var(--card) 8px 16px);border-left-color:var(--mute)}
+.appt.bloqueo{border-left-color:var(--mute)}
+[hidden]{display:none!important}
+.tag:empty{display:none}.appt{align-items:flex-start}
+.ev.confirmada{border-left-color:var(--ok)}.ev.cancelada{border-left-color:var(--no);opacity:.65}.ev.esperando{border-left-color:var(--wait)}
 .note{border-left:4px solid var(--mango);padding:6px 10px;font-size:14px;margin:10px 0}
 </style>
 </head>
@@ -73,7 +97,7 @@ const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${Str
 const plus=(n,base)=>{const d=base?new Date(base+'T12:00'):new Date();d.setDate(d.getDate()+n);return iso(d)};
 const h12=t=>{const[h,m]=t.split(':').map(Number);return`${h%12||12}:${String(m).padStart(2,'0')} ${h<12?'a. m.':'p. m.'}`};
 const longDay=d=>new Date(d+'T12:00').toLocaleDateString('es-DO',{weekday:'long',day:'numeric',month:'long'});
-const STATE={pendiente:'Sin enviar',esperando:'🟡 Esperando respuesta',confirmada:'🟢 Confirmada',cancelada:'🔴 Cancelada'};
+const STATE={bloqueo:'Hora bloqueada',pendiente:'Sin enviar',esperando:'🟡 Esperando respuesta',confirmada:'🟢 Confirmada',cancelada:'🔴 Cancelada'};
 
 const DEF={name:'Mi negocio',services:[{n:'Consulta',dur:30},{n:'Servicio completo',dur:60}],
   tpl:'Hola {{nombre}}, te recordamos la cita que agendaste.\n\nFecha: el {{fecha}} a las {{hora}}\n\n¿Deseas confirmar?'};
@@ -93,16 +117,18 @@ const labels=()=>S.biz.labels||(S.biz.labels=[{id:'navidad',n:'Navidad',c:'#f5c5
 const label=a=>labels().find(l=>l.id===a.label);
 const tint=a=>label(a)?`background:color-mix(in srgb,${label(a).c} 32%,var(--card));`:'';
 const chip=a=>label(a)?`<i class="chip" style="background:${label(a).c}"></i>${esc(label(a).n)}`:'';
+const ICONS={agenda:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',clientes:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',reportes:'<path d="M5 21V11M12 21V4M19 21v-7"/>',ajustes:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>'};
+const who=a=>a.block?a.title:client(a.c).n;
 const byTime=(a,b)=>(a.d+a.h).localeCompare(b.d+b.h);
 const where=a=>a.out?'Fuera del estudio'+(a.place?': '+a.place:''):'En el estudio';
-const card=a=>`<button class="card appt ${a.e}" style="${tint(a)}" data-open="${a.id}"><time>${h12(a.h)}</time><span><b>${esc(client(a.c).n)}</b><br><span class="mute">${esc(a.s)} · ${a.dur} min</span><br><span class="mute">${esc(where(a))}</span><br>${label(a)?chip(a)+'<br>':''}<span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`;
+const card=a=>`<button class="card appt ${a.e}" style="${tint(a)}" data-open="${a.id}"><time>${h12(a.h)}</time><span><b>${esc(who(a))}</b><br><span class="mute">${a.block?'':esc(a.s)+' · '}${a.dur} min</span><br>${a.block?'':`<span class="mute">${esc(where(a))}</span><br>`}${label(a)?chip(a)+'<br>':''}<span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`;
 
 function month(){
   const first=new Date(day+'T12:00');first.setDate(1);
   const y=first.getFullYear(),m=first.getMonth(),total=new Date(y,m+1,0).getDate(),today=iso(new Date());
   let cells=['D','L','M','M','J','V','S'].map(x=>`<span class="mute" aria-hidden="true">${x}</span>`).join('')+'<span></span>'.repeat(first.getDay());
   for(let i=1;i<=total;i++){
-    const d=iso(new Date(y,m,i,12)),on=S.appts.filter(a=>a.d===d&&a.e!=='cancelada'),n=on.length,dots=[...new Set(on.map(a=>label(a)?.c||'var(--mango)'))].slice(0,3).map(c=>`<i style="background:${c}"></i>`).join('');
+    const d=iso(new Date(y,m,i,12)),on=S.appts.filter(a=>a.d===d&&a.e!=='cancelada'),n=on.length,dots=[...new Set(on.map(a=>a.block?'#7a8a83':label(a)?.c||'var(--mango)'))].slice(0,3).map(c=>`<i style="background:${c}"></i>`).join('');
     cells+=`<button data-date="${d}" class="${d===today?'today':''}" ${d===day?'aria-pressed="true"':''} aria-label="${longDay(d)}${n?', '+n+(n===1?' cita':' citas'):''}">${i}<span class="dots">${dots}</span></button>`;
   }
   return`<div class="card cal"><div class="row"><button data-month="-1" aria-label="Mes anterior">‹</button><b class="grow">${first.toLocaleDateString('es-DO',{month:'long',year:'numeric'})}</b><button data-month="1" aria-label="Mes siguiente">›</button></div><div class="grid">${cells}</div></div>`;
@@ -126,7 +152,7 @@ clientes(){
   <div id="cl">${list.map(c=>`<div class="card row"><span class="grow"><b>${esc(c.n)}</b><br><span class="mute">+${esc(c.t)}</span></span><button data-del="${c.id}">Eliminar</button></div>`).join('')||'<div class="card">No hay clientes que coincidan.</div>'}</div>`;
 },
 reportes(){
-  const m=iso(new Date()).slice(0,7),l=S.appts.filter(a=>a.d.startsWith(m)),n=e=>l.filter(a=>a.e===e).length;
+  const m=iso(new Date()).slice(0,7),l=S.appts.filter(a=>!a.block&&a.d.startsWith(m)),n=e=>l.filter(a=>a.e===e).length;
   const answered=n('confirmada')+n('cancelada'),sent=answered+n('esperando');
   return`<h1>Reportes</h1><p class="mute">Citas de este mes</p><div class="stats">
   ${[['Total',l.length],['🟢 Confirmadas',n('confirmada')],['🔴 Canceladas',n('cancelada')],['🟡 Esperando',n('esperando')],['Sin enviar',n('pendiente')],['Tasa de respuesta',sent?Math.round(answered/sent*100)+'%':'—']].map(([t,v])=>`<div class="card"><span class="mute">${t}</span><b>${v}</b></div>`).join('')}</div>`;
@@ -148,7 +174,7 @@ ajustes(){
 
 function render(){
   $('#view').innerHTML=(problem?`<p class="note">${problem}</p>`:'')+(ready?views[tab]():problem?'':'<p class="mute">Cargando tus citas…</p>');
-  $('#nav').innerHTML=!ready?'':[['agenda','Agenda'],['clientes','Clientes'],['reportes','Reportes'],['ajustes','Ajustes']].map(([k,t])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${t}</button>`).join('');
+  $('#nav').innerHTML=!ready?'':[['agenda','Agenda'],['clientes','Clientes'],['reportes','Reportes'],['ajustes','Ajustes']].map(([k,t])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</button>`).join('');
 }
 const dlg=$('#dlg');
 const open=h=>{dlg.className='';dlg.innerHTML=h+`<button ${fromDay&&dlg.open?'data-back':'data-close'} style="width:100%;margin-top:10px">${fromDay&&dlg.open?'Volver al día':'Cerrar'}</button>`;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
@@ -164,7 +190,7 @@ function showDay(){
   const n=ends.length||1,now=new Date(),nowTop=(now.getHours()*60+now.getMinutes())/30*ROW;
   let rows='';for(let m=0;m<1440;m+=30)rows+=`<button class="slot" data-slot="${hhmm(m)}" aria-label="Nueva cita a las ${h12(hhmm(m))}"><span>${h12(hhmm(m))}</span></button>`;
   const events=list.map(a=>{const top=mins(a.h)/30*ROW,height=Math.max(Math.min(a.dur,1440-mins(a.h))/30*ROW,ROW),w=100/n;
-    return`<button class="ev ${a.e}" data-open="${a.id}" style="${tint(a)}top:${top}px;height:${height-3}px;left:${col[a.id]*w}%;width:${w}%"><b>${STATE[a.e].match(/^[🟡🟢🔴]/u)?.[0]||''} ${esc(client(a.c).n)}</b><span>${h12(a.h)} – ${h12(hhmm((mins(a.h)+a.dur)%1440))} · ${esc(a.s)}</span><span>${label(a)?chip(a)+' · ':''}${esc(where(a))}</span></button>`}).join('');
+    return`<button class="ev ${a.e}" data-open="${a.id}" style="${tint(a)}top:${top}px;height:${height-3}px;left:${col[a.id]*w}%;width:${w}%"><b>${STATE[a.e].match(/^[🟡🟢🔴]/u)?.[0]||''} ${esc(who(a))}</b><span>${h12(a.h)} – ${h12(hhmm((mins(a.h)+a.dur)%1440))} ${a.block?'':' · '+esc(a.s)}</span>${a.block?'':`<span>${label(a)?chip(a)+' · ':''}${esc(where(a))}</span>`}</button>`}).join('');
   dlg.className='full';
   dlg.innerHTML=`<header><div class="row"><button data-close>‹ Volver</button><span class="grow"></span><button data-shift="-1" aria-label="Día anterior">‹</button><button data-today>Hoy</button><button data-shift="1" aria-label="Día siguiente">›</button></div><h2>${longDay(day)}</h2><p class="mute">${list.length?list.length+(list.length===1?' cita':' citas'):'Toca una hora para agendar'}</p></header>
   <div class="scroll"><div class="line">${rows}<div class="events">${events}</div>${day===iso(now)?`<i class="now" style="top:${nowTop}px"></i>`:''}</div></div>
@@ -176,19 +202,27 @@ function showDay(){
 function newAppt(prev,hour){
   const svc=S.biz.services;
   open(`<h2 style="margin-top:0">${prev?'Reagendar':'Nueva cita'}</h2><form id="fn" data-id="${prev?prev.id:''}">
-  <label for="nc">Cliente</label><select id="nc"><option value="">+ Cliente nuevo</option>${S.clients.map(c=>`<option value="${c.id}" ${prev?.c===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select>
-  <div id="newc" ${prev?'hidden':''}><label for="nn">Nombre</label><input id="nn"><label for="nt">WhatsApp</label><input id="nt" inputmode="tel" placeholder="1 809 000 0000"></div>
-  <label for="ns">Servicio</label><select id="ns">${svc.map((s,i)=>`<option value="${i}" ${prev?.s===s.n?'selected':''}>${esc(s.n)} (${s.dur} min)</option>`).join('')}</select>
-  <label for="ne">Etiqueta</label><select id="ne"><option value="">Sin etiqueta</option>${labels().map(l=>`<option value="${l.id}" ${prev?.label===l.id?'selected':''}>${esc(l.n)} (${COLORS[l.c]})</option>`).join('')}</select>
+  <div class="seg"><button type="button" data-kind="" aria-pressed="${!prev?.block}">Cita con cliente</button><button type="button" data-kind="1" aria-pressed="${!!prev?.block}">Bloquear hora</button></div>
+  <input type="hidden" id="nk" value="${prev?.block?'1':''}">
+  <div class="cli" ${prev?.block?'hidden':''}><input type="hidden" id="nc" value="${prev&&!prev.block?prev.c:''}">
+  <label for="nn">Cliente</label><input id="nn" autocomplete="off" placeholder="Escribe el nombre" value="${prev&&!prev.block?esc(client(prev.c).n):''}"><div class="matches" id="mt"></div>
+  <div id="newc" ${prev&&!prev.block?'hidden':''}><label for="nt">WhatsApp</label><input id="nt" inputmode="tel" placeholder="1 809 000 0000"></div>
+  <label for="ns">Servicio</label><select id="ns">${svc.map((s,i)=>`<option value="${i}" ${prev?.s===s.n?'selected':''}>${esc(s.n)} (${s.dur} min)</option>`).join('')}</select></div>
+  <div class="blk" ${prev?.block?'':'hidden'}><label for="nb">¿Para qué?</label><input id="nb" value="${esc(prev?.title)}" placeholder="Almuerzo, edición, personal…"></div>
+  <label for="nd">Fecha</label><input id="nd" type="date" value="${prev?prev.d:day}" required>
+  <div class="two"><div><label for="nh">Empieza</label><input id="nh" type="time" value="${prev?prev.h:hour||'10:00'}" required></div><div><label for="nx">Termina</label><input id="nx" type="time" value="${hhmm(Math.min(mins(prev?prev.h:hour||'10:00')+(prev?prev.dur:svc[0].dur),1439))}" required></div></div>
+  <div class="cli" ${prev?.block?'hidden':''}><label for="ne">Etiqueta</label><select id="ne"><option value="">Sin etiqueta</option>${labels().map(l=>`<option value="${l.id}" ${prev?.label===l.id?'selected':''}>${esc(l.n)} (${COLORS[l.c]})</option>`).join('')}</select>
   <label for="nl">Lugar</label><select id="nl"><option value="">Dentro del estudio</option><option value="1" ${prev?.out?'selected':''}>Fuera del estudio</option></select>
   <div id="outside" ${prev?.out?'':'hidden'}><label for="np">¿Dónde?</label><input id="np" value="${esc(prev?.place)}" placeholder="Dirección o nombre del lugar"></div>
-  <div class="two"><div><label for="nd">Fecha</label><input id="nd" type="date" value="${prev?prev.d:day}" required></div><div><label for="nh">Hora</label><input id="nh" type="time" value="${prev?prev.h:hour||'10:00'}" required></div></div>
+  </div>
   ${prev?'':'<label for="nr">Repetir cada semana</label><select id="nr"><option value="1">No repetir</option><option value="4">4 semanas</option><option value="8">8 semanas</option></select>'}
-  <label class="check"><input type="checkbox" id="nf" ${!prev||prev.conf?'checked':''}>Pedir confirmación</label>
+  <label class="check cli" ${prev?.block?'hidden':''}><input type="checkbox" id="nf" ${!prev||prev.conf?'checked':''}>Pedir confirmación</label>
   <label for="no">Notas (solo para ti)</label><textarea id="no" rows="2">${esc(prev?.notes)}</textarea>
-  <p class="tag cancelada" id="err" role="alert"></p><button class="primary" style="width:100%">Guardar cita</button></form>`);
+  <p class="tag cancelada" id="err" role="alert"></p><button class="primary" style="width:100%">Guardar</button></form>`);
+  length=prev?prev.dur:svc[0].dur;
 }
 function detail(a){
+  if(a.block)return open(`<h2 style="margin-top:0">${esc(a.title)}</h2><p>${longDay(a.d)}, ${h12(a.h)} · ${a.dur} min</p><p class="tag">${STATE.bloqueo}</p>${a.notes?`<p class="note">${esc(a.notes)}</p>`:''}<div class="two" style="margin-top:12px"><button data-re="${a.id}">Cambiar</button><button data-rm="${a.id}">Eliminar</button></div>`);
   const c=client(a.c);
   open(`<h2 style="margin-top:0">${esc(c.n)}</h2><p>${longDay(a.d)}, ${h12(a.h)}<br><span class="mute">${esc(a.s)}</span><br><span class="mute">${esc(where(a))}</span>${label(a)?'<br>'+chip(a):''}</p><p class="tag ${a.e}">${STATE[a.e]}</p>${a.notes?`<p class="note">${esc(a.notes)}</p>`:''}
   ${c.t?`<a class="btn primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" data-wa="${a.id}" href="${waLink(a)}">Enviar desde mi WhatsApp</a>`:''}
@@ -213,6 +247,8 @@ document.addEventListener('click',e=>{
   else if(d.wa){const a=find(d.wa);if(a.e==='pendiente'){a.e='esperando';save();render()}}
   else if(d.set){const a=find(d.id);a.e=d.set;save();render();detail(a)}
   else if(d.re)newAppt(find(d.re));
+  else if('kind'in d){$('#nk').value=d.kind;for(const x of dlg.querySelectorAll('[data-kind]'))x.setAttribute('aria-pressed',x===b);for(const x of dlg.querySelectorAll('.cli'))x.hidden=!!d.kind;dlg.querySelector('.blk').hidden=!d.kind}
+  else if(d.pick){$('#nc').value=d.pick;$('#nn').value=client(d.pick).n;$('#mt').innerHTML='';$('#newc').hidden=true}
   else if(d.rm){if(b.dataset.sure){S.appts=S.appts.filter(a=>a.id!==d.rm);save();render();fromDay?showDay():dlg.close()}else{d.sure=1;b.textContent='Toca otra vez'}}
   else if(d.del){if(d.sure){S.clients=S.clients.filter(c=>c.id!==d.del);S.appts=S.appts.filter(a=>a.c!==d.del);save();render()}else{d.sure=1;b.textContent='¿Con sus citas?'}}
   else if('backup'in d){const say=t=>$('#bk').textContent=t,no=()=>{$('#rb').value=JSON.stringify(S);say('No se pudo copiar solo. Selecciona el texto y cópialo.')};
@@ -224,10 +260,27 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const id=e.target.id;
   if(id==='q'){q=e.target.value;const t=document.createElement('div');t.innerHTML=views.clientes();$('#cl').innerHTML=t.querySelector('#cl').innerHTML}
-  if(id==='nc')$('#newc').hidden=!!e.target.value;
+  if(id==='nn'){$('#nc').value='';$('#newc').hidden=false;suggest()}
+  if(id==='nh'&&e.target.value){setEnd(e.target.value,length)}
+  if(id==='nx'||id==='nh'){const x=mins($('#nx').value)-mins($('#nh').value);if(x>0)length=x}
   if(id==='nl')$('#outside').hidden=!e.target.value;
 });
+let length=60,swipe=null;
+function suggest(){
+  const t=$('#nn').value.trim().toLowerCase();
+  $('#mt').innerHTML=t?S.clients.filter(c=>c.n.toLowerCase().includes(t)).slice(0,6).map(c=>`<button type="button" data-pick="${c.id}">${esc(c.n)}</button>`).join(''):'';
+}
+function setEnd(start,dur){$('#nx').value=hhmm(Math.min(mins(start)+dur,1439))}
+// Deslizar: en el calendario cambia de mes; en el día por horas, de día
+document.addEventListener('touchstart',e=>{const z=e.target.closest('.cal,.full .scroll');swipe=z&&e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,cal:z.classList.contains('cal')}:null},{passive:true});
+document.addEventListener('touchend',e=>{
+  if(!swipe)return;const dx=e.changedTouches[0].clientX-swipe.x,dy=e.changedTouches[0].clientY-swipe.y,cal=swipe.cal;swipe=null;
+  if(Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(dy))return;
+  const dir=dx<0?1:-1;
+  document.querySelector(cal?`[data-month="${dir}"]`:`[data-shift="${dir}"]`)?.click();
+},{passive:true});
 document.addEventListener('change',e=>{
+  if(e.target.id==='ns'){length=S.biz.services[e.target.value].dur;setEnd($('#nh').value,length)}
 });
 document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,v=id=>($('#'+id)?.value||'').trim();
@@ -236,13 +289,19 @@ document.addEventListener('submit',e=>{
   if(f.id==='fs'){S.biz.services.push({n:v('sn'),dur:+v('sd')});save();render()}
   if(f.id==='fa'){Object.assign(S.biz,{name:v('bn'),phone:phone(v('bw')),tpl:v('bt')});save();render();$('#ok').textContent=v('bw')&&!phone(v('bw'))?'El WhatsApp está incompleto. Escríbelo con código de área.':'Cambios guardados.'}
   if(f.id==='fn'){
-    let c=v('nc');
-    if(!c){const t=phone(v('nt'));if(!v('nn')||!t){$('#err').textContent='Escribe el nombre y un WhatsApp completo.';return}c=addClient(v('nn'),t)}
-    const s=S.biz.services[v('ns')],base={c,h:v('nh'),dur:s.dur,s:s.n,conf:$('#nf').checked,notes:v('no'),out:!!v('nl'),place:v('nl')?v('np'):'',label:v('ne')};
-    if(base.out&&!base.place){$('#err').textContent='Escribe el lugar de la cita.';return}
+    const block=!!v('nk'),dur=mins(v('nx'))-mins(v('nh'));
+    if(!(dur>0)){$('#err').textContent='La hora de terminar debe ser después de la de empezar.';return}
+    let base;
+    if(block)base={block:true,title:v('nb')||'Ocupado',c:'',s:'',h:v('nh'),dur,conf:false,notes:v('no'),out:false,place:'',label:''};
+    else{
+      let c=v('nc')||S.clients.find(x=>x.n.toLowerCase()===v('nn').toLowerCase()&&!v('nt'))?.id;
+      if(v('nl')&&!v('np')){$('#err').textContent='Escribe el lugar de la cita.';return}
+      if(!c){const t=phone(v('nt'));if(!v('nn')||!t){$('#err').textContent='Escribe el nombre y un WhatsApp completo.';return}c=addClient(v('nn'),t)}
+      base={block:false,title:'',c,h:v('nh'),dur,s:S.biz.services[v('ns')].n,conf:$('#nf').checked,notes:v('no'),out:!!v('nl'),place:v('nl')?v('np'):'',label:v('ne')};
+    }
     const old=S.appts.find(a=>a.id===f.dataset.id);
-    if(old){if(old.d!==v('nd')||old.h!==base.h)old.e='pendiente';Object.assign(old,base,{d:v('nd')})}
-    else for(let i=0;i<+v('nr');i++)S.appts.push({id:uid(),...base,d:plus(i*7,v('nd')),e:'pendiente'});
+    if(old){const e=block?'bloqueo':old.block||old.d!==v('nd')||old.h!==base.h?'pendiente':old.e;Object.assign(old,base,{d:v('nd'),e})}
+    else for(let i=0;i<+v('nr');i++)S.appts.push({id:uid(),...base,d:plus(i*7,v('nd')),e:block?'bloqueo':'pendiente'});
     day=v('nd');tab='agenda';save();render();fromDay?showDay():dlg.close();
   }
 });
