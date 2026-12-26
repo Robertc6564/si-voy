@@ -45,6 +45,18 @@ dialog::backdrop{background:#0008}
 .grid button.today{border-color:var(--brand);font-weight:700}
 .grid button[aria-pressed="true"]{background:var(--brand);color:var(--on)}
 .grid i{width:7px;height:7px;border-radius:50%;margin-top:2px}.grid i.dot{background:var(--mango)}
+.full{width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:0;border:0;border-radius:0}
+.full[open]{display:flex;flex-direction:column}
+.full header{padding:calc(10px + env(safe-area-inset-top)) 12px 8px;background:var(--card);border-bottom:1px solid var(--line)}
+.full h2{margin:8px 0 0}.full h2::first-letter{text-transform:uppercase}
+.full footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+.scroll{flex:1;overflow-y:auto;min-height:0}.line{position:relative}
+.slot{display:flex;justify-content:flex-start;align-items:flex-start;width:100%;height:64px;min-height:0;padding:4px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-weight:400}
+.slot span{width:76px;text-align:right;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.events{position:absolute;top:0;bottom:0;left:92px;right:8px;pointer-events:none}
+.ev{position:absolute;pointer-events:auto;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;overflow:hidden;min-height:0;padding:4px 8px;border-left:6px solid var(--line);border-radius:10px;text-align:left;font-size:13px;font-weight:400;line-height:1.3}
+.ev span,.ev b{white-space:nowrap}
+.now{position:absolute;left:82px;right:0;height:2px;background:var(--no);pointer-events:none}
 .note{border-left:4px solid var(--mango);padding:6px 10px;font-size:14px;margin:10px 0}
 </style>
 </head>
@@ -131,17 +143,29 @@ function render(){
   $('#nav').innerHTML=!ready?'':[['agenda','Agenda'],['clientes','Clientes'],['reportes','Reportes'],['ajustes','Ajustes']].map(([k,t])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${t}</button>`).join('');
 }
 const dlg=$('#dlg');
-const open=h=>{dlg.innerHTML=h+'<button data-close style="width:100%;margin-top:10px">Cerrar</button>';if(!dlg.open)dlg.showModal()};
+const open=h=>{dlg.className='';dlg.innerHTML=h+`<button ${fromDay&&dlg.open?'data-back':'data-close'} style="width:100%;margin-top:10px">${fromDay&&dlg.open?'Volver al día':'Cerrar'}</button>`;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
+dlg.addEventListener('close',()=>{fromDay=false});
 
 function mins(t){const[h,m]=t.split(':').map(Number);return h*60+m}
+// Día por horas a pantalla completa; las citas que se cruzan van lado a lado
+const ROW=64,hhmm=m=>String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+let fromDay=false;
 function showDay(){
-  const list=S.appts.filter(a=>a.d===day).sort(byTime),end=a=>{const m=(mins(a.h)+a.dur)%1440;return h12(String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0'))};
-  open(`<h2 style="margin-top:0">${longDay(day)}</h2><p class="mute">${list.length?list.length+(list.length===1?' cita agendada':' citas agendadas'):'No hay nada agendado.'}</p>
-  ${list.map(a=>`<button class="card appt ${a.e}" data-open="${a.id}"><span><b>${h12(a.h)} – ${end(a)}</b><br><b>${esc(client(a.c).n)}</b><br>${esc(a.s)}<br>${esc(where(a))}${client(a.c).t?`<br><span class="mute">+${esc(client(a.c).t)}</span>`:''}${a.notes?`<br><span class="mute">Nota: ${esc(a.notes)}</span>`:''}<br><span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`).join('')}
-  <button class="primary" data-new style="width:100%;margin-top:12px">+ Nueva cita este día</button>`);
-  dlg.scrollTop=0;
+  const list=S.appts.filter(a=>a.d===day).sort(byTime),ends=[],col={};
+  for(const a of list){let i=ends.findIndex(e=>e<=mins(a.h));if(i<0)i=ends.length;ends[i]=mins(a.h)+a.dur;col[a.id]=i}
+  const n=ends.length||1,now=new Date(),nowTop=(now.getHours()*60+now.getMinutes())/30*ROW;
+  let rows='';for(let m=0;m<1440;m+=30)rows+=`<button class="slot" data-slot="${hhmm(m)}" aria-label="Nueva cita a las ${h12(hhmm(m))}"><span>${h12(hhmm(m))}</span></button>`;
+  const events=list.map(a=>{const top=mins(a.h)/30*ROW,height=Math.max(Math.min(a.dur,1440-mins(a.h))/30*ROW,ROW),w=100/n;
+    return`<button class="ev ${a.e}" data-open="${a.id}" style="top:${top}px;height:${height-3}px;left:${col[a.id]*w}%;width:${w}%"><b>${STATE[a.e].match(/^[🟡🟢🔴]/u)?.[0]||''} ${esc(client(a.c).n)}</b><span>${h12(a.h)} – ${h12(hhmm((mins(a.h)+a.dur)%1440))} · ${esc(a.s)}</span><span>${esc(where(a))}</span></button>`}).join('');
+  dlg.className='full';
+  dlg.innerHTML=`<header><div class="row"><button data-close>‹ Volver</button><span class="grow"></span><button data-shift="-1" aria-label="Día anterior">‹</button><button data-today>Hoy</button><button data-shift="1" aria-label="Día siguiente">›</button></div><h2>${longDay(day)}</h2><p class="mute">${list.length?list.length+(list.length===1?' cita':' citas'):'Toca una hora para agendar'}</p></header>
+  <div class="scroll"><div class="line">${rows}<div class="events">${events}</div>${day===iso(now)?`<i class="now" style="top:${nowTop}px"></i>`:''}</div></div>
+  <footer><button class="primary" data-new style="width:100%">+ Nueva cita</button></footer>`;
+  if(!dlg.open)dlg.showModal();
+  fromDay=true;
+  dlg.querySelector('.scroll').scrollTop=(list.length?mins(list[0].h)-30:day===iso(now)?now.getHours()*60-60:7*60)/30*ROW;
 }
-function newAppt(prev){
+function newAppt(prev,hour){
   const svc=S.biz.services;
   open(`<h2 style="margin-top:0">${prev?'Reagendar':'Nueva cita'}</h2><form id="fn" data-id="${prev?prev.id:''}">
   <label for="nc">Cliente</label><select id="nc"><option value="">+ Cliente nuevo</option>${S.clients.map(c=>`<option value="${c.id}" ${prev?.c===c.id?'selected':''}>${esc(c.n)}</option>`).join('')}</select>
@@ -149,7 +173,7 @@ function newAppt(prev){
   <label for="ns">Servicio</label><select id="ns">${svc.map((s,i)=>`<option value="${i}" ${prev?.s===s.n?'selected':''}>${esc(s.n)} (${s.dur} min)</option>`).join('')}</select>
   <label for="nl">Lugar</label><select id="nl"><option value="">Dentro del estudio</option><option value="1" ${prev?.out?'selected':''}>Fuera del estudio</option></select>
   <div id="outside" ${prev?.out?'':'hidden'}><label for="np">¿Dónde?</label><input id="np" value="${esc(prev?.place)}" placeholder="Dirección o nombre del lugar"></div>
-  <div class="two"><div><label for="nd">Fecha</label><input id="nd" type="date" value="${prev?prev.d:day}" required></div><div><label for="nh">Hora</label><input id="nh" type="time" value="${prev?prev.h:'10:00'}" required></div></div>
+  <div class="two"><div><label for="nd">Fecha</label><input id="nd" type="date" value="${prev?prev.d:day}" required></div><div><label for="nh">Hora</label><input id="nh" type="time" value="${prev?prev.h:hour||'10:00'}" required></div></div>
   ${prev?'':'<label for="nr">Repetir cada semana</label><select id="nr"><option value="1">No repetir</option><option value="4">4 semanas</option><option value="8">8 semanas</option></select>'}
   <label class="check"><input type="checkbox" id="nf" ${!prev||prev.conf?'checked':''}>Pedir confirmación</label>
   <label for="no">Notas (solo para ti)</label><textarea id="no" rows="2">${esc(prev?.notes)}</textarea>
@@ -171,12 +195,16 @@ document.addEventListener('click',e=>{
   else if(d.date){day=d.date;render();showDay()}
   else if(d.month){const x=new Date(day+'T12:00');x.setDate(1);x.setMonth(x.getMonth()+ +d.month);const v=iso(x),t=iso(new Date());day=v.slice(0,7)===t.slice(0,7)?t:v;render()}
   else if('new'in d)newAppt();
+  else if(d.slot)newAppt(null,d.slot);
+  else if(d.shift){day=plus(+d.shift,day);render();showDay()}
+  else if('today'in d){day=iso(new Date());render();showDay()}
+  else if('back'in d)showDay();
   else if('close'in d)dlg.close();
   else if(d.open)detail(find(d.open));
   else if(d.wa){const a=find(d.wa);if(a.e==='pendiente'){a.e='esperando';save();render()}}
   else if(d.set){const a=find(d.id);a.e=d.set;save();render();detail(a)}
   else if(d.re)newAppt(find(d.re));
-  else if(d.rm){if(b.dataset.sure){S.appts=S.appts.filter(a=>a.id!==d.rm);save();render();dlg.close()}else{d.sure=1;b.textContent='Toca otra vez'}}
+  else if(d.rm){if(b.dataset.sure){S.appts=S.appts.filter(a=>a.id!==d.rm);save();render();fromDay?showDay():dlg.close()}else{d.sure=1;b.textContent='Toca otra vez'}}
   else if(d.del){if(d.sure){S.clients=S.clients.filter(c=>c.id!==d.del);S.appts=S.appts.filter(a=>a.c!==d.del);save();render()}else{d.sure=1;b.textContent='¿Con sus citas?'}}
   else if('backup'in d){const say=t=>$('#bk').textContent=t,no=()=>{$('#rb').value=JSON.stringify(S);say('No se pudo copiar solo. Selecciona el texto y cópialo.')};
     try{navigator.clipboard.writeText(JSON.stringify(S)).then(()=>say('Copiado. Pégalo en un lugar privado.'),no)}catch(e){no()}}
@@ -204,7 +232,7 @@ document.addEventListener('submit',e=>{
     const old=S.appts.find(a=>a.id===f.dataset.id);
     if(old){if(old.d!==v('nd')||old.h!==base.h)old.e='pendiente';Object.assign(old,base,{d:v('nd')})}
     else for(let i=0;i<+v('nr');i++)S.appts.push({id:uid(),...base,d:plus(i*7,v('nd')),e:'pendiente'});
-    day=v('nd');tab='agenda';save();render();dlg.close();
+    day=v('nd');tab='agenda';save();render();fromDay?showDay():dlg.close();
   }
 });
 render();
