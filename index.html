@@ -73,7 +73,8 @@ let tab='agenda',day=iso(new Date()),q='';
 const client=id=>S.clients.find(c=>c.id===id)||{n:'Cliente eliminado',t:''};
 const msg=a=>{const v={nombre:client(a.c).n.split(' ')[0],negocio:S.biz.name,fecha:longDay(a.d),hora:h12(a.h),servicio:a.s};
   return S.biz.tpl.replace(/{{(\w+)}}/g,(m,k)=>v[k]??m)};
-const waLink=a=>`https://wa.me/${esc(client(a.c).t)}?text=${encodeURIComponent('*Recordatorio de cita con '+S.biz.name+'*\n\n'+msg(a)+'\nResponde SÍ o NO.')}`;
+const answer=a=>S.biz.phone?'\n\nToca aquí para responder Sí o No:\n'+new URL('r.html#'+new URLSearchParams({t:S.biz.phone,n:S.biz.name,d:a.d,h:a.h,c:client(a.c).n.split(' ')[0]}),location.href).href:'\nResponde SÍ o NO.';
+const waLink=a=>`https://wa.me/${esc(client(a.c).t)}?text=${encodeURIComponent('*Recordatorio de cita con '+S.biz.name+'*\n\n'+msg(a)+answer(a))}`;
 const byTime=(a,b)=>(a.d+a.h).localeCompare(b.d+b.h);
 const card=a=>`<button class="card appt ${a.e}" data-open="${a.id}"><time>${h12(a.h)}</time><span><b>${esc(client(a.c).n)}</b><br><span class="mute">${esc(a.s)} · ${a.dur} min</span><br><span class="tag ${a.e}">${STATE[a.e]}</span></span></button>`;
 
@@ -92,7 +93,7 @@ agenda(){
   const list=S.appts.filter(a=>a.d===day).sort(byTime);
   const due=S.appts.filter(a=>a.e==='pendiente'&&a.conf&&a.d<=plus(1)&&new Date(a.d+'T'+a.h)>Date.now()&&client(a.c).t).sort(byTime);
   const todo=due.length?`<div class="card"><b>Por confirmar (${due.length})</b>${due.map(a=>`<div class="row" style="margin-top:8px"><span class="grow">${esc(client(a.c).n)}<br><span class="mute">${a.d===plus(0)?'Hoy':'Mañana'} ${h12(a.h)}</span></span><a class="btn primary" target="_blank" rel="noopener" data-wa="${a.id}" href="${waLink(a)}">Enviar</a></div>`).join('')}</div>`:'';
-  return`<h1>${esc(S.biz.name)}</h1><p class="mute">${longDay(day)}</p>
+  return`${S.biz.phone?'':'<p class="note">Pon tu WhatsApp en Ajustes para que el mensaje lleve los botones Sí y No.</p>'}<h1>${esc(S.biz.name)}</h1><p class="mute">${longDay(day)}</p>
   ${todo}
   ${month()}
   <button class="primary" data-new style="width:100%;margin-top:10px">+ Nueva cita</button>
@@ -115,6 +116,7 @@ ajustes(){
   const b=S.biz;
   return`<h1>Ajustes</h1><form id="fa" class="card">
   <label for="bn">Tu nombre o el de tu negocio</label><input id="bn" value="${esc(b.name)}" required>
+  <label for="bw">Tu WhatsApp (ahí llegan las respuestas)</label><input id="bw" inputmode="tel" placeholder="1 809 000 0000" value="${esc(b.phone||'')}">
   <label for="bt">Mensaje de confirmación</label><textarea id="bt" rows="6" required>${esc(b.tpl)}</textarea>
   <p class="mute">Variables: {{nombre}} {{negocio}} {{fecha}} {{hora}} {{servicio}}</p>
   <button class="primary" style="width:100%;margin-top:12px">Guardar cambios</button><p class="mute" id="ok" role="status"></p></form>
@@ -181,7 +183,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,v=id=>($('#'+id)?.value||'').trim();
   if(f.id==='fc'){const t=phone(v('ct'));if(!t){$('#ct').value='';$('#ct').placeholder='Número incompleto';return}addClient(v('cn'),t);save();render()}
   if(f.id==='fs'){S.biz.services.push({n:v('sn'),dur:+v('sd')});save();render()}
-  if(f.id==='fa'){Object.assign(S.biz,{name:v('bn'),tpl:v('bt')});save();render();$('#ok').textContent='Cambios guardados.'}
+  if(f.id==='fa'){Object.assign(S.biz,{name:v('bn'),phone:phone(v('bw')),tpl:v('bt')});save();render();$('#ok').textContent=v('bw')&&!phone(v('bw'))?'El WhatsApp está incompleto. Escríbelo con código de área.':'Cambios guardados.'}
   if(f.id==='fn'){
     let c=v('nc');
     if(!c){const t=phone(v('nt'));if(!v('nn')||!t){$('#err').textContent='Escribe el nombre y un WhatsApp completo.';return}c=addClient(v('nn'),t)}
