@@ -167,6 +167,7 @@ ajustes(){
   <button class="primary" style="width:100%;margin-top:12px">Guardar cambios</button><p class="mute" id="ok" role="status"></p></form>
   <h2>Etiquetas</h2>${labels().map((l,i)=>`<div class="card row"><span class="grow"><i class="chip" style="background:${l.c}"></i><b>${esc(l.n)}</b></span><button data-dl="${i}">Quitar</button></div>`).join('')}
   <form id="fl" class="card"><div class="two"><div><label for="ln">Etiqueta nueva</label><input id="ln" required placeholder="Ej: Cumpleaños"></div><div><label for="lc">Color</label><select id="lc">${Object.entries(COLORS).map(([c,n])=>`<option value="${c}">${n}</option>`).join('')}</select></div></div><button style="width:100%;margin-top:12px">Agregar etiqueta</button></form>
+  <h2>Agregar varias citas</h2><div class="card"><label for="im">Una por línea: fecha, hora (24 h) y teléfono o nombre</label><textarea id="im" rows="5" placeholder="2027-01-15 14:00 809 000 0000"></textarea><button data-import style="width:100%;margin-top:8px">Agregar citas</button><p class="mute" id="imk" role="status">No borra nada de lo que ya tienes.</p></div>
   <h2>Copia de seguridad</h2><div class="card"><button data-backup style="width:100%">Copiar mis datos</button><label for="rb">Pega aquí una copia para restaurarla</label><textarea id="rb" rows="3"></textarea><button data-restore style="width:100%;margin-top:8px">Restaurar copia</button><p class="mute" id="bk" role="status">Guárdala en un lugar privado.</p></div>
   <h2>Servicios</h2>${b.services.map((s,i)=>`<div class="card row"><span class="grow"><b>${esc(s.n)}</b><br><span class="mute">${s.dur} min</span></span><button data-ds="${i}">Quitar</button></div>`).join('')}
   <form id="fs" class="card"><div class="two"><div><label for="sn">Servicio nuevo</label><input id="sn" required></div><div><label for="sd">Minutos</label><input id="sd" type="number" min="5" step="5" value="30" required></div></div><button style="width:100%;margin-top:12px">Agregar servicio</button></form>`;
@@ -226,10 +227,26 @@ function detail(a){
   const c=client(a.c);
   open(`<h2 style="margin-top:0">${esc(c.n)}</h2><p>${longDay(a.d)}, ${h12(a.h)}<br><span class="mute">${esc(a.s)}</span><br><span class="mute">${esc(where(a))}</span>${label(a)?'<br>'+chip(a):''}</p><p class="tag ${a.e}">${STATE[a.e]}</p>${a.notes?`<p class="note">${esc(a.notes)}</p>`:''}
   ${c.t?`<a class="btn primary" style="width:100%;margin-top:8px" target="_blank" rel="noopener" data-wa="${a.id}" href="${waLink(a)}">Enviar desde mi WhatsApp</a>`:''}
+  ${c.t||!c.id?'':`<form id="fw" data-id="${a.id}"><label for="cw">WhatsApp de ${esc(c.n)}</label><input id="cw" inputmode="tel" placeholder="809 000 0000" required><button style="width:100%;margin-top:8px">Guardar número</button></form>`}
   <p class="mute" style="margin-top:12px">Marcar respuesta</p><div class="two"><button data-set="confirmada" data-id="${a.id}">🟢 Confirmó</button><button data-set="cancelada" data-id="${a.id}">🔴 Canceló</button></div>
   <div class="two" style="margin-top:8px"><button data-re="${a.id}">Reagendar</button><button data-rm="${a.id}">Eliminar cita</button></div>`);
 }
 const phone=v=>{let d=v.replace(/\D/g,'');if(d.length===10&&/^8[024]9/.test(d))d='1'+d;return d.length>=10?d:''};
+// Suma citas pegadas como texto; repetir la misma lista no duplica
+function importLines(text){
+  let added=0,repeated=0;const bad=[];
+  for(const line of text.split('\n').map(x=>x.trim()).filter(Boolean)){
+    const m=line.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s+(.+)$/);
+    if(!m||+m[2]>23||+m[3]>59||isNaN(new Date(m[1]+'T12:00'))){bad.push(line);continue}
+    const d=m[1],h=m[2].padStart(2,'0')+':'+m[3],who=m[4].trim(),t=/^[+\d\s().-]+$/.test(who)?phone(who):'';
+    let c=S.clients.find(c=>t?c.t===t:c.n.toLowerCase()===who.toLowerCase());
+    if(!c){c={id:uid(),n:who,t};S.clients.push(c)}
+    if(S.appts.some(a=>a.c===c.id&&a.d===d&&a.h===h)){repeated++;continue}
+    S.appts.push({id:uid(),block:false,title:'',c:c.id,d,h,dur:60,s:'Sesión',e:'pendiente',conf:true,notes:'',out:false,place:'',label:''});added++;
+  }
+  save();
+  return`Agregadas: ${added}.${repeated?' Ya estaban: '+repeated+'.':''}${bad.length?' No entendí: '+bad.join(' / '):''}`;
+}
 function addClient(n,t){let c=S.clients.find(c=>c.t===t);if(!c){c={id:uid(),n,t};S.clients.push(c)}return c.id}
 
 document.addEventListener('click',e=>{
@@ -255,6 +272,7 @@ document.addEventListener('click',e=>{
     try{navigator.clipboard.writeText(JSON.stringify(S)).then(()=>say('Copiado. Pégalo en un lugar privado.'),no)}catch(e){no()}}
   else if('restore'in d){try{const x=JSON.parse($('#rb').value);if(!x.biz||!Array.isArray(x.appts)||!Array.isArray(x.clients))throw 0;S=x;save();render();$('#bk').textContent='Copia restaurada.'}catch(e){$('#bk').textContent='Ese texto no es una copia válida. Pégala completa.'}}
   else if(d.dl){labels().splice(+d.dl,1);save();render()}
+  else if('import'in d){const t=importLines($('#im').value);render();$('#imk').textContent=t}
   else if(d.ds){if(S.biz.services.length>1){S.biz.services.splice(+d.ds,1);save();render()}else b.textContent='Deja al menos uno'}
 });
 document.addEventListener('input',e=>{
@@ -286,6 +304,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target,v=id=>($('#'+id)?.value||'').trim();
   if(f.id==='fc'){const t=phone(v('ct'));if(!t){$('#ct').value='';$('#ct').placeholder='Número incompleto';return}addClient(v('cn'),t);save();render()}
   if(f.id==='fl'){if(v('ln')){labels().push({id:uid(),n:v('ln'),c:v('lc')});save();render()}}
+  if(f.id==='fw'){const t=phone(v('cw')),a=S.appts.find(a=>a.id===f.dataset.id);if(t){client(a.c).t=t;save();render();detail(a)}else{$('#cw').value='';$('#cw').placeholder='Número incompleto'}}
   if(f.id==='fs'){S.biz.services.push({n:v('sn'),dur:+v('sd')});save();render()}
   if(f.id==='fa'){Object.assign(S.biz,{name:v('bn'),phone:phone(v('bw')),tpl:v('bt')});save();render();$('#ok').textContent=v('bw')&&!phone(v('bw'))?'El WhatsApp está incompleto. Escríbelo con código de área.':'Cambios guardados.'}
   if(f.id==='fn'){
