@@ -105,12 +105,75 @@ let S={biz:structuredClone(DEF),clients:[],appts:[]};
 const STORE='sivoy-app';
 let ready=true,problem='';
 try{const o=JSON.parse(localStorage.getItem(STORE));if(o)S=o}catch(e){problem='No se pudieron leer los datos guardados.'}
-function save(){try{localStorage.setItem(STORE,JSON.stringify(S));problem=''}catch(e){problem='No se pudo guardar. Libera espacio en el teléfono y vuelve a intentarlo.'}}
+function save(){try{localStorage.setItem(STORE,JSON.stringify(S));problem='';if(SYNC){mark();soon()}}catch(e){problem='No se pudo guardar. Libera espacio en el teléfono y vuelve a intentarlo.'}}
+// Sincronización: solo cuando la app la sirve tu Mac (en GitHub Pages queda apagada)
+const SYNC=!!window.SIVOY_SYNC,PUBLIC='https://robertc6564.github.io/si-voy/',SKEY='sivoy-sync';
+let Y={rev:0,known:{},dirty:{}},syncState='Conectando…',copyInfo=null,busy=false,again=false,timer=0;
+if(SYNC)try{const o=JSON.parse(localStorage.getItem(SKEY));if(o&&localStorage.getItem(STORE))Y=o}catch(e){}
+const records=()=>Object.fromEntries([['biz',S.biz],...S.clients.map(c=>['c:'+c.id,c]),...S.appts.map(a=>['a:'+a.id,a])].map(([k,v])=>[k,JSON.stringify(v)]));
+const keep=()=>localStorage.setItem(SKEY,JSON.stringify(Y));
+// Anota qué cambió en este equipo y cuándo
+function mark(){
+  const now=records(),t=Date.now();
+  for(const k in now)if(now[k]!==Y.known[k]){Y.dirty[k]=t;Y.known[k]=now[k]}
+  for(const k in Y.known)if(!(k in now)){Y.dirty[k]=t;delete Y.known[k]}
+  keep();
+}
+function soon(){clearTimeout(timer);timer=setTimeout(sync,600)}
+function receive(changes){
+  let changed=false;
+  for(const {k,v} of changes){
+    if(k in Y.dirty)continue; // se editó aquí mientras llegaba: se envía en la siguiente vuelta
+    const json=v===null?undefined:JSON.stringify(v);
+    if(json===Y.known[k])continue;
+    changed=true;
+    if(k==='biz'){if(v)S.biz=v}
+    else{const list=k[0]==='a'?'appts':'clients',id=k.slice(2),i=S[list].findIndex(x=>x.id===id);
+      if(v===null){if(i>=0)S[list].splice(i,1)}else if(i>=0)S[list][i]=v;else S[list].push(v)}
+    if(json===undefined)delete Y.known[k];else Y.known[k]=json;
+  }
+  if(changed)localStorage.setItem(STORE,JSON.stringify(S));
+  return changed;
+}
+async function sync(){
+  if(!SYNC)return;
+  if(busy){again=true;return}
+  busy=true;
+  try{
+    const first=!Y.joined; // la base puede seguir vacía (rev 0) y el equipo ya estar unido
+    // Un equipo nuevo primero recibe: sus ajustes de fábrica no pisan los tuyos
+    if(first){labels();delete Y.dirty.biz;Y.known.biz=JSON.stringify(S.biz)}
+    const sent=first?[]:Object.entries(Y.dirty).map(([k,t])=>({k,t,v:k in Y.known?JSON.parse(Y.known[k]):null}));
+    const res=await fetch('api/sync',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({since:Y.rev,changes:sent}),signal:AbortSignal.timeout(8000)});
+    if(!res.ok)throw 0;
+    const data=await res.json();
+    for(const c of sent)if(Y.dirty[c.k]===c.t)delete Y.dirty[c.k];
+    const changed=receive(data.changes);
+    Y.rev=data.rev;copyInfo=data.copy;
+    if(first){
+      Y.joined=true;
+      const own=S.biz.phone||['name','tpl','services'].some(k=>JSON.stringify(S.biz[k])!==JSON.stringify(DEF[k]));
+      if(own&&!data.changes.some(c=>c.k==='biz'))Y.dirty.biz=Date.now();
+      if(Object.keys(Y.dirty).length)again=true;
+    }
+    keep();syncState=Object.keys(Y.dirty).length?'Cambios pendientes':'Sincronizado';
+    if(changed)refresh();
+  }catch(e){syncState=Object.keys(Y.dirty).length?'Sin conexión con la Mac: cambios pendientes':'Sin conexión con la Mac'}
+  busy=false;showState();
+  if(again){again=false;soon()}
+}
+const stateText=()=>syncState+(copyInfo?.last?' · Copia: '+copyInfo.last+' · NAS: '+copyInfo.nas:'');
+function showState(){const e=$('#sy');if(e)e.textContent=stateText()}
+// Redibuja con lo recibido sin borrar lo que se esté escribiendo
+function refresh(){
+  if($('#dlg').open){if($('#dlg').className==='full')showDay()}
+  else if(!document.activeElement?.matches('input,textarea,select'))render();
+}
 let tab='agenda',day=iso(new Date()),q='';
 const client=id=>S.clients.find(c=>c.id===id)||{n:'Cliente eliminado',t:''};
 const msg=a=>{const v={nombre:client(a.c).n.split(' ')[0],negocio:S.biz.name,fecha:longDay(a.d),hora:h12(a.h),servicio:a.s};
   return S.biz.tpl.replace(/{{(\w+)}}/g,(m,k)=>v[k]??m)};
-const answer=a=>S.biz.phone?'\n\nToca aquí para responder Sí o No:\n'+new URL('r.html#'+new URLSearchParams({t:S.biz.phone,n:S.biz.name,d:a.d,h:a.h,c:client(a.c).n.split(' ')[0]}),location.href).href:'\nResponde SÍ o NO.';
+const answer=a=>S.biz.phone?'\n\nToca aquí para responder Sí o No:\n'+new URL('r.html#'+new URLSearchParams({t:S.biz.phone,n:S.biz.name,d:a.d,h:a.h,c:client(a.c).n.split(' ')[0]}),SYNC?PUBLIC:location.href).href:'\nResponde SÍ o NO.';
 const waLink=a=>`https://wa.me/${esc(client(a.c).t)}?text=${encodeURIComponent('*Recordatorio de cita con '+S.biz.name+'*\n\n'+msg(a)+(a.out&&a.place?'\n\nLugar: '+a.place:'')+answer(a))}`;
 const COLORS={'#f5c518':'Amarillo','#d9453a':'Rojo','#2e9e5b':'Verde','#2f7de1':'Azul','#8a5cd1':'Morado','#e0559b':'Rosado','#ee7d1b':'Naranja','#7a8a83':'Gris'};
 const labels=()=>S.biz.labels||(S.biz.labels=[{id:'navidad',n:'Navidad',c:'#f5c518'}]);
@@ -159,7 +222,7 @@ reportes(){
 },
 ajustes(){
   const b=S.biz;
-  return`<h1>Ajustes</h1><form id="fa" class="card">
+  return`<h1>Ajustes</h1>${SYNC?`<div class="card"><b>Sincronización</b><p class="mute" id="sy" role="status">${esc(stateText())}</p></div>`:''}<form id="fa" class="card">
   <label for="bn">Tu nombre o el de tu negocio</label><input id="bn" value="${esc(b.name)}" required>
   <label for="bw">Tu WhatsApp (ahí llegan las respuestas)</label><input id="bw" inputmode="tel" placeholder="1 809 000 0000" value="${esc(b.phone||'')}">
   <label for="bt">Mensaje de confirmación</label><textarea id="bt" rows="6" required>${esc(b.tpl)}</textarea>
@@ -270,7 +333,10 @@ document.addEventListener('click',e=>{
   else if(d.del){if(d.sure){S.clients=S.clients.filter(c=>c.id!==d.del);S.appts=S.appts.filter(a=>a.c!==d.del);save();render()}else{d.sure=1;b.textContent='¿Con sus citas?'}}
   else if('backup'in d){const say=t=>$('#bk').textContent=t,no=()=>{$('#rb').value=JSON.stringify(S);say('No se pudo copiar solo. Selecciona el texto y cópialo.')};
     try{navigator.clipboard.writeText(JSON.stringify(S)).then(()=>say('Copiado. Pégalo en un lugar privado.'),no)}catch(e){no()}}
-  else if('restore'in d){try{const x=JSON.parse($('#rb').value);if(!x.biz||!Array.isArray(x.appts)||!Array.isArray(x.clients))throw 0;S=x;save();render();$('#bk').textContent='Copia restaurada.'}catch(e){$('#bk').textContent='Ese texto no es una copia válida. Pégala completa.'}}
+  else if('restore'in d){try{const x=JSON.parse($('#rb').value);if(!x.biz||!Array.isArray(x.appts)||!Array.isArray(x.clients))throw 0;
+    // Con sincronización la copia se suma: así no borra citas de otros equipos
+    if(SYNC)for(const l of['clients','appts'])x[l]=[...new Map([...S[l],...x[l]].map(i=>[i.id,i])).values()];
+    S=x;save();render();$('#bk').textContent='Copia restaurada.'}catch(e){$('#bk').textContent='Ese texto no es una copia válida. Pégala completa.'}}
   else if(d.dl){labels().splice(+d.dl,1);save();render()}
   else if('import'in d){const t=importLines($('#im').value);render();$('#imk').textContent=t}
   else if(d.ds){if(S.biz.services.length>1){S.biz.services.splice(+d.ds,1);save();render()}else b.textContent='Deja al menos uno'}
@@ -325,7 +391,12 @@ document.addEventListener('submit',e=>{
   }
 });
 render();
-if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+if(SYNC){
+  mark();sync();setInterval(sync,20000);
+  addEventListener('online',sync);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+}
+if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js');
 </script>
 </body>
 </html>
