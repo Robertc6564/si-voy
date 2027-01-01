@@ -1,5 +1,7 @@
 // Servidor de "Sí, voy" en la Mac: sirve la app, guarda las citas en SQLite y hace copias.
-import {createServer} from 'node:http';
+import {createServer as http} from 'node:http';
+import {createServer as https} from 'node:https';
+import {timingSafeEqual,createHash} from 'node:crypto';
 import {readFileSync,mkdirSync,readdirSync,unlinkSync,existsSync,writeFileSync,copyFileSync,renameSync,rmSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {homedir} from 'node:os';
@@ -9,8 +11,23 @@ import {DatabaseSync} from 'node:sqlite';
 const here=dirname(fileURLToPath(import.meta.url));
 const APP=process.env.SIVOY_APP||join(here,'..');
 const HOME=process.env.SIVOY_HOME||join(homedir(),'SiVoy');
-const PORT=+(process.env.PORT||8787);
 const COPIES=join(HOME,'copias');
+const config=()=>{try{return JSON.parse(readFileSync(join(HOME,'config.json'),'utf8'))}catch{return{}}};
+const PORT=+(process.env.PORT||config().puerto||8787);
+const pem=n=>{try{return readFileSync(join(HOME,'certs',n))}catch{return null}};
+const TLS={cert:pem('server.crt'),key:pem('server.key')},CLAVE=String(config().clave||'');
+// Solo se abre a la red del estudio si hay certificado y clave
+const OPEN=!!(TLS.cert&&TLS.key&&CLAVE);
+const hash=x=>createHash('sha256').update(x).digest(),fails=new Map();
+function allowed(req){
+  if(!CLAVE)return 200;
+  const ip=req.socket.remoteAddress,f=fails.get(ip);
+  if(f&&f.n>=10&&Date.now()<f.until)return 429;
+  const given=String(req.headers['x-clave']||'');
+  if(timingSafeEqual(hash(given),hash(CLAVE))){fails.delete(ip);return 200}
+  if(given)fails.set(ip,{n:(f&&Date.now()<f.until?f.n:0)+1,until:Date.now()+10*60*1000});
+  return 401;
+}
 mkdirSync(COPIES,{recursive:true,mode:0o700});
 
 const db=new DatabaseSync(join(HOME,'sivoy.db'));
@@ -42,7 +59,6 @@ function sync({since:from=0,changes=[]}){
 
 // Copia del día: base de datos y JSON (el mismo formato que "Restaurar copia")
 let copyState={last:'',nas:'sin configurar'};
-const config=()=>{try{return JSON.parse(readFileSync(join(HOME,'config.json'),'utf8'))}catch{return{}}};
 function prune(dir){
   for(const ext of['db','json']){
     const f=readdirSync(dir).filter(n=>new RegExp(`^sivoy-\\d{4}-\\d{2}-\\d{2}\\.${ext}$`).test(n)).sort();
@@ -72,15 +88,17 @@ const tryBackup=()=>{try{backup()}catch(e){console.error('Copia:',e.message)}};
 const FILES={'/':'index.html','/index.html':'index.html','/r.html':'r.html','/sw.js':'sw.js','/manifest.webmanifest':'manifest.webmanifest',
   '/icons/180.png':'icons/180.png','/icons/192.png':'icons/192.png','/icons/512.png':'icons/512.png'};
 const TYPES={html:'text/html; charset=utf-8',js:'text/javascript',webmanifest:'application/manifest+json',png:'image/png'};
-// Solo esta Mac y tu red de Tailscale
-const okHost=h=>/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.[a-z0-9-]+\.ts\.net)(:\d+)?$/i.test(h||'');
+// Solo nombres de esta Mac en tu red
+const okHost=h=>/^(localhost|127\.0\.0\.1|[a-z0-9-]+\.local)(:\d+)?$/i.test(h||'');
 
-createServer((req,res)=>{
+const handle=(req,res)=>{
   const send=(code,body,type='text/plain; charset=utf-8')=>{res.writeHead(code,{'content-type':type,'cache-control':'no-cache','x-content-type-options':'nosniff'});res.end(body)};
   if(!okHost(req.headers.host))return send(403,'No permitido');
   const path=req.url.split(/[?#]/)[0];
   if(req.method==='POST'&&path==='/api/sync'){
     if(!String(req.headers['content-type']).startsWith('application/json'))return send(415,'No permitido');
+    const code=allowed(req);
+    if(code!==200)return send(code,'Clave');
     let body='';req.setEncoding('utf8');
     req.on('data',c=>{body+=c;if(body.length>5e6)req.destroy()});
     req.on('end',()=>{try{
@@ -97,7 +115,8 @@ createServer((req,res)=>{
     if(f==='index.html')data=data.toString().replace('<head>','<head>\n<script>window.SIVOY_SYNC=true</script>');
     send(200,data,TYPES[f.split('.').pop()]);
   }catch{send(404,'No existe')}
-}).listen(PORT,'127.0.0.1',()=>console.log('Sí, voy en http://localhost:'+PORT+'  · datos en '+HOME));
+};
+(OPEN?https(TLS,handle):http(handle)).listen(PORT,OPEN?undefined:'127.0.0.1',()=>console.log('Sí, voy en el puerto '+PORT+(OPEN?' (red del estudio)':' (solo esta Mac)')+' · datos en '+HOME));
 
 tryBackup();
 setInterval(tryBackup,60*60*1000);

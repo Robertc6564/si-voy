@@ -107,8 +107,8 @@ let ready=true,problem='';
 try{const o=JSON.parse(localStorage.getItem(STORE));if(o)S=o}catch(e){problem='No se pudieron leer los datos guardados.'}
 function save(){try{localStorage.setItem(STORE,JSON.stringify(S));problem='';if(SYNC){mark();soon()}}catch(e){problem='No se pudo guardar. Libera espacio en el teléfono y vuelve a intentarlo.'}}
 // Sincronización: solo cuando la app la sirve tu Mac (en GitHub Pages queda apagada)
-const SYNC=!!window.SIVOY_SYNC,PUBLIC='https://robertc6564.github.io/si-voy/',SKEY='sivoy-sync';
-let Y={rev:0,known:{},dirty:{}},syncState='Conectando…',copyInfo=null,busy=false,again=false,timer=0;
+const SYNC=!!window.SIVOY_SYNC,CKEY='sivoy-clave',PUBLIC='https://robertc6564.github.io/si-voy/',SKEY='sivoy-sync';
+let needKey=false,Y={rev:0,known:{},dirty:{}},syncState='Conectando…',copyInfo=null,busy=false,again=false,timer=0;
 if(SYNC)try{const o=JSON.parse(localStorage.getItem(SKEY));if(o&&localStorage.getItem(STORE))Y=o}catch(e){}
 const records=()=>Object.fromEntries([['biz',S.biz],...S.clients.map(c=>['c:'+c.id,c]),...S.appts.map(a=>['a:'+a.id,a])].map(([k,v])=>[k,JSON.stringify(v)]));
 const keep=()=>localStorage.setItem(SKEY,JSON.stringify(Y));
@@ -144,8 +144,14 @@ async function sync(){
     // Un equipo nuevo primero recibe: sus ajustes de fábrica no pisan los tuyos
     if(first){labels();delete Y.dirty.biz;Y.known.biz=JSON.stringify(S.biz)}
     const sent=first?[]:Object.entries(Y.dirty).map(([k,t])=>({k,t,v:k in Y.known?JSON.parse(Y.known[k]):null}));
-    const res=await fetch('api/sync',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({since:Y.rev,changes:sent}),signal:AbortSignal.timeout(8000)});
+    const res=await fetch('api/sync',{method:'POST',headers:{'content-type':'application/json','x-clave':localStorage.getItem(CKEY)||''},body:JSON.stringify({since:Y.rev,changes:sent}),signal:AbortSignal.timeout(8000)});
+    if(res.status===401||res.status===429){
+      const wasNeeded=needKey;needKey=true;busy=false;
+      syncState=res.status===429?'Muchos intentos. Espera 10 minutos.':localStorage.getItem(CKEY)?'La clave no es correcta':'Falta la clave de tu Mac';
+      if(!wasNeeded)refresh();showState();return;
+    }
     if(!res.ok)throw 0;
+    if(needKey){needKey=false;setTimeout(refresh)}
     const data=await res.json();
     for(const c of sent)if(Y.dirty[c.k]===c.t)delete Y.dirty[c.k];
     const changed=receive(data.changes);
@@ -163,7 +169,8 @@ async function sync(){
   if(again){again=false;soon()}
 }
 const stateText=()=>syncState+(copyInfo?.last?' · Copia: '+copyInfo.last+' · NAS: '+copyInfo.nas:'');
-function showState(){const e=$('#sy');if(e)e.textContent=stateText()}
+function showState(){for(const e of document.querySelectorAll('.sy'))e.textContent=stateText()}
+const keyForm=()=>needKey?`<form id="fk" class="card"><label for="ck">Clave de tu Mac (la que mostró al instalar)</label><input id="ck" inputmode="numeric" autocomplete="off" required><button class="primary" style="width:100%;margin-top:8px">Conectar</button><p class="mute sy" role="status">${esc(stateText())}</p></form>`:'';
 // Redibuja con lo recibido sin borrar lo que se esté escribiendo
 function refresh(){
   if($('#dlg').open){if($('#dlg').className==='full')showDay()}
@@ -222,7 +229,7 @@ reportes(){
 },
 ajustes(){
   const b=S.biz;
-  return`<h1>Ajustes</h1>${SYNC?`<div class="card"><b>Sincronización</b><p class="mute" id="sy" role="status">${esc(stateText())}</p></div>`:''}<form id="fa" class="card">
+  return`<h1>Ajustes</h1>${SYNC?`<div class="card"><b>Sincronización</b><p class="mute sy" role="status">${esc(stateText())}</p></div>`:''}<form id="fa" class="card">
   <label for="bn">Tu nombre o el de tu negocio</label><input id="bn" value="${esc(b.name)}" required>
   <label for="bw">Tu WhatsApp (ahí llegan las respuestas)</label><input id="bw" inputmode="tel" placeholder="1 809 000 0000" value="${esc(b.phone||'')}">
   <label for="bt">Mensaje de confirmación</label><textarea id="bt" rows="6" required>${esc(b.tpl)}</textarea>
@@ -237,7 +244,7 @@ ajustes(){
 }};
 
 function render(){
-  $('#view').innerHTML=(problem?`<p class="note">${problem}</p>`:'')+(ready?views[tab]():problem?'':'<p class="mute">Cargando tus citas…</p>');
+  $('#view').innerHTML=(problem?`<p class="note">${problem}</p>`:'')+keyForm()+(ready?views[tab]():problem?'':'<p class="mute">Cargando tus citas…</p>');
   $('#nav').innerHTML=!ready?'':[['agenda','Agenda'],['clientes','Clientes'],['reportes','Reportes'],['ajustes','Ajustes']].map(([k,t])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${t}</button>`).join('');
 }
 const dlg=$('#dlg');
@@ -371,6 +378,7 @@ document.addEventListener('submit',e=>{
   if(f.id==='fc'){const t=phone(v('ct'));if(!t){$('#ct').value='';$('#ct').placeholder='Número incompleto';return}addClient(v('cn'),t);save();render()}
   if(f.id==='fl'){if(v('ln')){labels().push({id:uid(),n:v('ln'),c:v('lc')});save();render()}}
   if(f.id==='fw'){const t=phone(v('cw')),a=S.appts.find(a=>a.id===f.dataset.id);if(t){client(a.c).t=t;save();render();detail(a)}else{$('#cw').value='';$('#cw').placeholder='Número incompleto'}}
+  if(f.id==='fk'){localStorage.setItem(CKEY,v('ck').replace(/\s/g,''));sync()}
   if(f.id==='fs'){S.biz.services.push({n:v('sn'),dur:+v('sd')});save();render()}
   if(f.id==='fa'){Object.assign(S.biz,{name:v('bn'),phone:phone(v('bw')),tpl:v('bt')});save();render();$('#ok').textContent=v('bw')&&!phone(v('bw'))?'El WhatsApp está incompleto. Escríbelo con código de área.':'Cambios guardados.'}
   if(f.id==='fn'){
